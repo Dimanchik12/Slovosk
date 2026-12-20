@@ -67,3 +67,13 @@ summary small{color:var(--mute);font-weight:500;white-space:nowrap}
 .stg b{display:block;font-size:26px}
 .stg small{color:var(--mute)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.hero .alt{background:transparent;color:var(--on);border:2px solid currentColor;margin-top:10px}
+.wide{width:100%;margin-top:10px;padding:14px}
+.lk{margin:6px 0}
+.lk small{color:var(--mute)}
+.foot .tr{text-align:center;margin:0 0 8px}
+.ctl{display:flex;justify-content:center;align-items:center;gap:18px;margin:4px 0 14px}
+.ctl button{width:56px;height:56px;border-radius:50%;background:var(--card);border:1px solid var(--line);font-size:22px}
+.ctl .pl{width:72px;height:72px;background:var(--blue);color:var(--on);border:0;font-size:28px}
+.foot .seg{margin-bottom:8px}
+.foot .seg button{padding:10px 6px;font-size:14px}

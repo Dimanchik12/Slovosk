@@ -63,11 +63,12 @@ function speak(t){
 }
 
 /* ---------- memory model: 0 seen, 1 recognised, 2 recalled, 3 written ---------- */
-function grade(w,ok,prod){
+function grade(w,ok,prod,rv,retry){
   const m=st.mem[w.id]||(st.mem[w.id]={st:0,box:0,due:0,miss:0});
   if(ok){
-    m.st=Math.max(m.st,prod?3:1);
-    if(prod){if(m.box<1)m.box=1;m.due=Date.now()+INT[m.box]*DAY}
+    m.st=Math.max(m.st,prod?3:(rv?2:1));
+    if(rv&&!retry&&prod)m.box=Math.min(5,m.box+1);
+    if(prod||rv){m.box=Math.max(1,m.box);m.due=Date.now()+INT[m.box]*DAY}
   }else{
     m.miss++;m.st=Math.min(m.st,1);m.box=Math.max(0,m.box-1);m.due=Date.now()+6e5;
   }
@@ -108,7 +109,7 @@ function step(){
   el.innerHTML=`<div class="lh"><button class="x" id="lx" aria-label="Закрити">✕</button><div class="bar"><i style="width:${pct}%"></i></div></div><div class="stage">${body}</div><div class="foot" id="foot">${foot}</div>`;
   $('#lx').onclick=close;
   const answer=(ok,msg)=>{
-    grade(w,ok,e.t==='type');
+    grade(w,ok,e.t==='type',r.rv,e.retry);
     if(ok){r.ok++;r.xp+=e.retry?5:10}
     else{r.err++;if(!e.retry)r.q.splice(Math.min(r.i+4,r.q.length),0,{...e,retry:1})}
     const f=$('#foot');f.className='foot '+(ok?'ok':'bad');
@@ -139,12 +140,88 @@ function step(){
   }
 }
 function finish(){
-  const r=run,l=r.l;
-  if(!st.done.includes(l.id))st.done.push(l.id);
+  const r=run;
+  if(!r.rv&&!st.done.includes(r.l.id))st.done.push(r.l.id);
   st.xp+=r.xp;bump();save();
   const acc=Math.round(r.ok/Math.max(1,r.ok+r.err)*100);
-  $('#lesson').innerHTML=`<div class="stage center"><div class="word">Урок пройдено</div><p class="uk">+${r.xp} XP, точність ${acc}%</p><p class="tip">Слова, які ти вже вмієш написати, повернуться на повторення завтра.</p></div><div class="foot"><button class="cta" id="fin">До курсу</button></div>`;
+  $('#lesson').innerHTML=`<div class="stage center"><div class="word">${r.rv?'Повторення завершено':'Урок пройдено'}</div><p class="uk">+${r.xp} XP, точність ${acc}%</p><p class="tip">${r.rv?'Слова, які вдалося згадати, повернуться через довший час. Помилки повторяться вже за 10 хвилин.':'Слова, які ти вже вмієш написати, повернуться на повторення завтра.'}</p></div><div class="foot"><button class="cta" id="fin">До курсу</button></div>`;
   $('#fin').onclick=close;
+}
+
+/* ---------- review session ---------- */
+function startReview(){
+  const n=Date.now();
+  const ws=Object.entries(st.mem).filter(([id,m])=>m.due&&m.due<=n&&WM[id]).sort((a,b)=>a[1].due-b[1].due).slice(0,10).map(([id])=>WM[id]);
+  if(!ws.length)return;
+  run={rv:1,q:shuffle(ws.map(w=>st.mem[w.id].st>=2?{t:'type',w}:{t:'mc',w,rev:true})),i:0,ok:0,err:0,xp:0};
+  $('#lesson').hidden=false;step();
+}
+
+/* ---------- headphones mode ---------- */
+const ORD=[['sk_uk','SK → UK'],['uk_sk','UK → SK'],['uk_sk2','UK → SK ×2']];
+const POOL=[['all','Усі'],['due','На повтор'],['hard','Складні']];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let au=null;
+function pool(p){
+  const n=Date.now();
+  return Object.entries(st.mem).filter(([id,m])=>WM[id]&&(p==='all'||(p==='due'?m.due&&m.due<=n:m.miss>=2))).map(([id])=>WM[id]);
+}
+function say(l,t,rate){
+  return new Promise(res=>{
+    try{
+      const s=speechSynthesis,v=s.getVoices().find(x=>x.lang.toLowerCase().startsWith(l));
+      if(!v&&l==='uk')return void setTimeout(res,1500);
+      const u=new SpeechSynthesisUtterance(t.replace(/\s*\/\s*/g,', '));
+      u.lang=v?v.lang:'sk-SK';if(v)u.voice=v;u.rate=rate;u.onend=u.onerror=()=>res();
+      s.cancel();setTimeout(()=>s.speak(u),60);
+      setTimeout(res,Math.max(3500,t.length*180));
+    }catch(e){res()}
+  });
+}
+function audioOpen(){
+  au={pool:'all',ord:st.aord||'sk_uk',deck:[],i:0,play:true,gen:0,p:0};
+  au.deck=shuffle(pool('all'));
+  const el=$('#lesson');el.hidden=false;
+  el.innerHTML=`<div class="lh"><button class="x" id="lx" aria-label="Закрити">✕</button><b>У навушниках</b></div><div class="stage" id="aw"></div><div class="foot"><p class="tr" id="an-n"></p><div class="ctl"><button id="ap" aria-label="Назад">⏮</button><button id="ay" class="pl" aria-label="Пауза">⏸</button><button id="an" aria-label="Далі">⏭</button></div><div class="seg" id="so"></div><div class="seg" id="sp"></div></div>`;
+  $('#lx').onclick=()=>{au=null;try{speechSynthesis.cancel()}catch(e){}close()};
+  $('#ap').onclick=()=>aMove(-1);$('#an').onclick=()=>aMove(1);
+  $('#ay').onclick=()=>{const a=au;a.play=!a.play;$('#ay').textContent=a.play?'⏸':'▶';if(a.play)aRestart();else{a.gen++;try{speechSynthesis.cancel()}catch(e){}}};
+  $('#so').onclick=e=>{const b=e.target.closest('[data-o]');if(!b)return;au.ord=b.dataset.o;st.aord=au.ord;save();aRestart()};
+  $('#sp').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;au.pool=b.dataset.p;au.deck=shuffle(pool(au.pool));au.i=0;aRestart()};
+  aRestart();
+}
+function aSegs(){
+  const a=au;
+  $('#so').innerHTML=ORD.map(([k,t])=>`<button data-o="${k}" class="${a.ord===k?'on':''}">${t}</button>`).join('');
+  $('#sp').innerHTML=POOL.map(([k,t])=>`<button data-p="${k}" class="${a.pool===k?'on':''}">${t}</button>`).join('');
+}
+function aRestart(){
+  const a=au;a.gen++;try{speechSynthesis.cancel()}catch(e){}
+  a.p=0;aSegs();paint();if(a.play)loop();
+}
+function aMove(d){const a=au,n=a.deck.length;if(!n)return;a.i=(a.i+d+n)%n;aRestart()}
+function paint(){
+  const a=au,w=a.deck[a.i],box=$('#aw');if(!box)return;
+  if(!w){box.innerHTML='<p class="uk">У цій добірці поки немає слів.</p><p class="tip">Пройди кілька уроків або обери іншу добірку.</p>';$('#an-n').textContent='';return}
+  const first=a.ord==='sk_uk'?'sk':'uk',sec=first==='sk'?'uk':'sk',seen=a.p>=1;
+  const sh=l=>l==='sk'?dc(w.sk):esc(w.uk);
+  let hasUk=true;try{hasUk=speechSynthesis.getVoices().some(v=>/^uk/i.test(v.lang))}catch(e){}
+  box.innerHTML=`<p class="tag">${first==='sk'?'Слово':'Підказка'}</p><div class="word">${sh(first)}</div>${first==='sk'||seen?`<p class="tr">[${esc(w.tr)}]</p>`:''}<p class="uk">${seen?sh(sec):'…'}</p>${first==='uk'&&!hasUk?'<p class="tip">Українського голосу на пристрої немає, підказку видно лише на екрані.</p>':''}`;
+  $('#an-n').textContent=`${a.i+1} з ${a.deck.length}`;
+}
+async function loop(){
+  const a=au,g=++a.gen,stale=()=>au!==a||a.gen!==g||!a.play;
+  if(!a.deck.length)return;
+  while(!stale()){
+    const w=a.deck[a.i],o=a.ord;
+    const seq=o==='sk_uk'?[['sk',w.sk,.85],['uk',w.uk,1]]:o==='uk_sk'?[['uk',w.uk,1],['sk',w.sk,.85]]:[['uk',w.uk,1],['sk',w.sk,.85],['sk',w.sk,.6]];
+    for(let p=0;p<seq.length;p++){
+      a.p=p;paint();
+      await say(seq[p][0],seq[p][1],seq[p][2]);if(stale())return;
+      await sleep(p===0?2800:900);if(stale())return;
+    }
+    a.i=(a.i+1)%a.deck.length;a.p=0;
+  }
 }
 
 /* ---------- tabs ---------- */
@@ -153,7 +230,7 @@ const dueCount=()=>Object.values(st.mem).filter(x=>x.due&&x.due<=Date.now()).len
 function chips(){$('#c-streak').textContent='🔥 '+st.streak;$('#c-xp').textContent='⚡ '+st.xp}
 function course(){
   const due=dueCount(),ni=L.findIndex(l=>!st.done.includes(l.id)),nl=L[ni];
-  let h=nl?`<div class="hero"><p class="tag">Наступний урок ${esc(nl.code||'')}</p><h1>${esc(nl.title)}</h1><p>${esc(nl.desc||'')}</p><button class="cta" data-l="${esc(nl.id)}">Почати урок</button>${due?`<p class="note">${due} слів чекають на повтор</p>`:''}</div>`:'<div class="hero"><h1>Курс пройдено</h1></div>';
+  let h=nl?`<div class="hero"><p class="tag">Наступний урок ${esc(nl.code||'')}</p><h1>${esc(nl.title)}</h1><p>${esc(nl.desc||'')}</p><button class="cta" data-l="${esc(nl.id)}">Почати урок</button>${due?`<button class="cta alt" data-rev="1">Повторити ${Math.min(due,10)} слів</button>`:''}</div>`:'<div class="hero"><h1>Курс пройдено</h1></div>';
   h+=S.map(sec=>{
     const ls=sec.lessons||[],d=ls.filter(l=>st.done.includes(l.id)).length;
     const open=nl&&ls.includes(nl)?' open':'';
@@ -165,8 +242,10 @@ function course(){
   return h;
 }
 function review(){
-  const c=[0,0,0,0];Object.values(st.mem).forEach(x=>c[x.st||0]++);
-  return `<div class="card"><h2>Повторення</h2><p class="big">${dueCount()}</p><p>слів чекають на повтор</p><p class="tip">Сесії повторення, нове SRS і аудіорежим будуть наступним етапом. Поки що вони працюють у старій версії.</p></div><div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`;
+  const c=[0,0,0,0],due=dueCount();
+  Object.values(st.mem).forEach(x=>c[x.st||0]++);
+  const lk=Object.entries(st.mem).filter(([id,m])=>m.miss>=3&&WM[id]).sort((a,b)=>b[1].miss-a[1].miss).slice(0,8);
+  return `<div class="card"><h2>Повторення</h2><p class="big">${due}</p><p>слів чекають на повтор</p><button class="cta" data-rev="1"${due?'':' disabled'}>Почати повторення</button><button class="ghost wide" data-au="1">🎧 У навушниках</button></div><div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`+(lk.length?`<div class="card"><h2>Складні слова</h2>${lk.map(([id,m])=>`<p class="lk"><b>${dc(WM[id].sk)}</b> ${esc(WM[id].uk)} <small>помилок: ${m.miss}</small></p>`).join('')}<p class="tip">Їх можна послухати окремо: «У навушниках», добірка «Складні».</p></div>`:'');
 }
 function settings(){
   return `<div class="card"><h2>Тема</h2><div class="seg">${[['auto','Авто'],['light','Світла'],['dark','Темна']].map(([k,t])=>`<button data-th="${k}" class="${st.theme===k?'on':''}">${t}</button>`).join('')}</div></div><div class="card"><h2>Доступ до уроків</h2><div class="seg"><button data-free="0" class="${st.free?'':'on'}">По порядку</button><button data-free="1" class="${st.free?'on':''}">Усі відкриті</button></div></div><div class="card"><h2>Резервна копія</h2><p class="tip">Прогрес зі старої версії перенесено автоматично, оригінал збережено.</p><button class="ghost" data-export="1">Зберегти файл копії</button></div>`;
@@ -182,6 +261,8 @@ $('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b){tab=b.dataset.t
 $('#view').onclick=e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.l)return startLesson(t.dataset.l);
+  if(t.dataset.rev)return startReview();
+  if(t.dataset.au)return audioOpen();
   if(t.dataset.th){st.theme=t.dataset.th;applyTheme();save();render()}
   else if(t.dataset.free){st.free=t.dataset.free==='1';save();render()}
   else if(t.dataset.export){
