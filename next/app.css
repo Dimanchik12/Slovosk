@@ -91,3 +91,4 @@ summary small{color:var(--mute);font-weight:500;white-space:nowrap}
 .cin{display:flex;gap:8px;align-items:center}
 .cin .inp{margin:0;flex:1;min-width:0}
 .cin .cta{width:auto;padding:14px 16px;font-size:16px}
+.dcb{font:700 28px ui-serif,Georgia,serif;color:var(--red)}

@@ -10,7 +10,7 @@ const dc=s=>esc(s).replace(/[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽ�
 const today=()=>new Date().toLocaleDateString('sv');
 
 /* ---------- state (migrates from v2, old data is kept untouched) ---------- */
-const def=()=>({xp:0,streak:0,day:'',done:[],mem:{},theme:'auto',free:false,gkey:''});
+const def=()=>({xp:0,streak:0,day:'',done:[],mem:{},theme:'auto',free:false,gkey:'',ex:[],lx:[],exm:0,dcs:{}});
 function load(){
   try{
     const r=localStorage.getItem(KEY);
@@ -26,6 +26,7 @@ function load(){
   }catch(e){return def()}
 }
 let st=load();
+if(!st.exm){try{const p=JSON.parse(localStorage.getItem(OLD)||'{}');st.ex=[...new Set([...(st.ex||[]),...(p.passedExams||[])])];st.lx=[...new Set([...(st.lx||[]),...(p.passedLevelExams||[])])]}catch(e){}st.exm=1}
 if(!st.gkey){try{st.gkey=JSON.parse(localStorage.getItem(OLD)||'{}').geminiKey||''}catch(e){}}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}chips()};
 function bump(){
@@ -53,7 +54,16 @@ function index(){
     (sec.lessons||[]).forEach(l=>{l.sec=sec;L.push(l);(l.words||[]).forEach(w=>{if(!WM[w.id]){WM[w.id]=w;W.push(w)}})});
   }));
 }
-const unlocked=i=>st.free||i===0||st.done.includes(L[i-1].id);
+const unlocked=i=>{
+  if(st.free||i===0)return true;
+  const p=L[i-1],c=L[i];
+  if(!st.done.includes(p.id))return false;
+  if(p.sec!==c.sec){
+    if(!st.ex.includes(p.sec.id))return false;
+    if(p.sec.level!==c.sec.level&&LEX.some(x=>x.level===p.sec.level)&&!st.lx.includes('lvl_'+p.sec.level))return false;
+  }
+  return true;
+};
 
 /* ---------- speech ---------- */
 function speak(t){
@@ -89,13 +99,14 @@ function startLesson(id){
   shuffle(w).forEach(x=>q.push({t:'type',w:x}));
   shuffle(w).slice(0,2).forEach(x=>q.push({t:'dict',w:x}));
   (l.grammar||[]).forEach(g=>q.push({t:'gr',g}));
+  shuffle(l.sentences||[]).slice(0,2).forEach(x=>{const g=cloze(x);if(g)q.push({t:'gr',g})});
   run={l,q,i:0,ok:0,err:0,xp:0};
   $('#lesson').hidden=false;step();
 }
 function close(){$('#lesson').hidden=true;run=null;render()}
 function step(){
   const r=run,e=r.q[r.i],el=$('#lesson');
-  if(!e)return finish();
+  if(!e||(r.ex&&r.err>r.max))return finish();
   const w=e.w||{},pct=Math.round(r.i/r.q.length*100);
   let body='',foot='',a='';
   if(e.t==='intro'){
@@ -118,7 +129,7 @@ function step(){
   const answer=(ok,msg)=>{
     if(e.w)grade(w,ok,e.t==='type'||e.t==='dict',r.rv,e.retry);
     if(ok){r.ok++;r.xp+=e.retry?5:10}
-    else{r.err++;if(!e.retry)r.q.splice(Math.min(r.i+4,r.q.length),0,{...e,retry:1})}
+    else{r.err++;if(!e.retry&&!r.ex)r.q.splice(Math.min(r.i+4,r.q.length),0,{...e,retry:1})}
     const f=$('#foot');f.className='foot '+(ok?'ok':'bad');
     f.innerHTML=`<p class="fb"><b>${ok?'Вірно':'Правильно:'}</b> ${msg}</p><button class="cta" id="nx">Далі</button>`;
     $('#nx').onclick=()=>{r.i++;step()};
@@ -142,13 +153,14 @@ function step(){
     el.querySelectorAll('.dia button').forEach(b=>b.onclick=()=>{inp.value+=b.dataset.c;inp.focus();inp.oninput()});
     chk.onclick=()=>{
       const v=inp.value,exact=norm(v)===norm(w.sk),loose=flat(v)===flat(w.sk);
-      inp.disabled=true;
+      inp.disabled=true;if(!exact&&loose)dcMiss(v,w.sk);
       answer(exact||loose,`${dc(w.sk)} [${esc(w.tr)}]${!exact&&loose?'<br><small>Зверни увагу на діакритику</small>':''}`);
     };
   }
 }
 function finish(){
   const r=run;
+  if(r.ex)return finishExam();
   if(!r.rv&&!st.done.includes(r.l.id))st.done.push(r.l.id);
   st.xp+=r.xp;bump();save();
   const acc=Math.round(r.ok/Math.max(1,r.ok+r.err)*100);
@@ -238,14 +250,14 @@ const dueCount=()=>Object.values(st.mem).filter(x=>x.due&&x.due<=Date.now()).len
 function chips(){$('#c-streak').textContent='🔥 '+st.streak;$('#c-xp').textContent='⚡ '+st.xp}
 function course(){
   const due=dueCount(),ni=L.findIndex(l=>!st.done.includes(l.id)),nl=L[ni];
-  let h=nl?`<div class="hero"><p class="tag">Наступний урок ${esc(nl.code||'')}</p><h1>${esc(nl.title)}</h1><p>${esc(nl.desc||'')}</p><button class="cta" data-l="${esc(nl.id)}">Почати урок</button>${due?`<button class="cta alt" data-rev="1">Повторити ${Math.min(due,10)} слів</button>`:''}</div>`:'<div class="hero"><h1>Курс пройдено</h1></div>';
+  let h=nl&&!unlocked(ni)?blockHero(ni):nl?`<div class="hero"><p class="tag">Наступний урок ${esc(nl.code||'')}</p><h1>${esc(nl.title)}</h1><p>${esc(nl.desc||'')}</p><button class="cta" data-l="${esc(nl.id)}">Почати урок</button>${due?`<button class="cta alt" data-rev="1">Повторити ${Math.min(due,10)} слів</button>`:''}</div>`:'<div class="hero"><h1>Курс пройдено</h1></div>';
   h+=S.map(sec=>{
     const ls=sec.lessons||[],d=ls.filter(l=>st.done.includes(l.id)).length;
     const open=nl&&ls.includes(nl)?' open':'';
     return `<details${open}><summary><span>${esc(sec.title)}</span><small>${esc(sec.level||'')}, ${d}/${ls.length}</small></summary><div class="list">${ls.map(l=>{
       const i=L.indexOf(l),dn=st.done.includes(l.id),u=unlocked(i);
       return `<button class="row" data-l="${esc(l.id)}"${u?'':' disabled'}><span class="ic${dn?' done':''}">${dn?'✓':esc(l.icon||'•')}</span><span class="tx"><b>${esc(l.title)}</b><small>${esc(l.desc||'')}</small></span><span>${u?'›':'🔒'}</span></button>`;
-    }).join('')}${sec.story?`<button class="row" data-st="${esc(sec.story.id)}"><span class="ic">${esc(sec.story.icon||'💬')}</span><span class="tx"><b>${esc(sec.story.title)}</b><small>${esc(sec.story.desc||'Діалог')}</small></span><span>›</span></button>`:''}</div></details>`;
+    }).join('')}${sec.story?`<button class="row" data-st="${esc(sec.story.id)}"><span class="ic">${esc(sec.story.icon||'💬')}</span><span class="tx"><b>${esc(sec.story.title)}</b><small>${esc(sec.story.desc||'Діалог')}</small></span><span>›</span></button>`:''}${examRow(sec)}</div></details>`;
   }).join('');
   return h;
 }
@@ -253,7 +265,7 @@ function review(){
   const c=[0,0,0,0],due=dueCount();
   Object.values(st.mem).forEach(x=>c[x.st||0]++);
   const lk=Object.entries(st.mem).filter(([id,m])=>m.miss>=3&&WM[id]).sort((a,b)=>b[1].miss-a[1].miss).slice(0,8);
-  return `<div class="card"><h2>Повторення</h2><p class="big">${due}</p><p>слів чекають на повтор</p><button class="cta" data-rev="1"${due?'':' disabled'}>Почати повторення</button><button class="ghost wide" data-au="1">🎧 У навушниках</button><button class="ghost wide" data-ch="1">💬 Розмова зі словаком</button></div><div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`+(lk.length?`<div class="card"><h2>Складні слова</h2>${lk.map(([id,m])=>`<p class="lk"><b>${dc(WM[id].sk)}</b> ${esc(WM[id].uk)} <small>помилок: ${m.miss}</small></p>`).join('')}<p class="tip">Їх можна послухати окремо: «У навушниках», добірка «Складні».</p></div>`:'');
+  return `<div class="card"><h2>Повторення</h2><p class="big">${due}</p><p>слів чекають на повтор</p><button class="cta" data-rev="1"${due?'':' disabled'}>Почати повторення</button><button class="ghost wide" data-au="1">🎧 У навушниках</button><button class="ghost wide" data-ch="1">💬 Розмова зі словаком</button><button class="ghost wide" data-ff="1">🪤 Хибні друзі</button></div>${lexCard()}${dcCard()}<div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`+(lk.length?`<div class="card"><h2>Складні слова</h2>${lk.map(([id,m])=>`<p class="lk"><b>${dc(WM[id].sk)}</b> ${esc(WM[id].uk)} <small>помилок: ${m.miss}</small></p>`).join('')}<p class="tip">Їх можна послухати окремо: «У навушниках», добірка «Складні».</p></div>`:'');
 }
 function settings(){
   return `<div class="card"><h2>Тема</h2><div class="seg">${[['auto','Авто'],['light','Світла'],['dark','Темна']].map(([k,t])=>`<button data-th="${k}" class="${st.theme===k?'on':''}">${t}</button>`).join('')}</div></div><div class="card"><h2>Доступ до уроків</h2><div class="seg"><button data-free="0" class="${st.free?'':'on'}">По порядку</button><button data-free="1" class="${st.free?'on':''}">Усі відкриті</button></div></div><div class="card"><h2>ШІ-розмова (Gemini)</h2><input id="gk" type="password" class="inp" placeholder="AIzaSy..." value="${esc(st.gkey||'')}" autocomplete="off"><div class="seg" style="margin-top:10px"><button data-gsave="1">Зберегти</button><button data-gclear="1">Видалити</button></div><p class="tip">Безкоштовний ключ береться в Google AI Studio. Він зберігається лише на цьому пристрої.</p></div><div class="card"><h2>Резервна копія</h2><p class="tip">Прогрес зі старої версії перенесено автоматично, оригінал збережено.</p><button class="ghost" data-export="1">Зберегти файл копії</button></div>`;
@@ -271,6 +283,9 @@ $('#view').onclick=e=>{
   if(t.dataset.l)return startLesson(t.dataset.l);
   if(t.dataset.st)return storyOpen(t.dataset.st);
   if(t.dataset.ch)return chatOpen();
+  if(t.dataset.ex)return examSection(t.dataset.ex);
+  if(t.dataset.lx)return examLevel(t.dataset.lx);
+  if(t.dataset.ff)return startFF();
   if(t.dataset.rev)return startReview();
   if(t.dataset.au)return audioOpen();
   if(t.dataset.th){st.theme=t.dataset.th;applyTheme();save();render()}
@@ -371,6 +386,89 @@ async function gemini(sc,hist,txt){
     }catch(e){err=e.message||'Помилка мережі'}
   }
   throw new Error(err||'Не вдалося з’єднатися з Gemini');
+}
+
+/* ---------- exams, cloze, false friends, diacritics ---------- */
+const LEX=[
+  {id:'lvl_A0',level:'A0',icon:'🥉',title:'Екзамен рівня A0',q:24,max:2,xp:80},
+  {id:'lvl_A1',level:'A1',icon:'🥈',title:'Екзамен рівня A1',q:40,max:3,xp:120},
+  {id:'lvl_A2',level:'A2',icon:'🥇',title:'Екзамен рівня A2',q:50,max:4,xp:150},
+  {id:'lvl_FINAL',level:'ALL',icon:'🏆',title:'Фінальний екзамен курсу',q:60,max:5,xp:250}
+];
+let TK=null;
+function examRow(sec){
+  const pass=st.ex.includes(sec.id),open=st.free||(sec.lessons||[]).every(l=>st.done.includes(l.id));
+  return `<button class="row" data-ex="${esc(sec.id)}"${open?'':' disabled'}><span class="ic${pass?' done':''}">${pass?'✓':'🎓'}</span><span class="tx"><b>Екзамен розділу</b><small>${pass?'Складено':'12 питань, допустима 1 помилка'}</small></span><span>${open?'›':'🔒'}</span></button>`;
+}
+function blockHero(ni){
+  const ps=L[ni-1].sec,lx=st.ex.includes(ps.id)?LEX.find(x=>x.level===ps.level):null;
+  return `<div class="hero"><p class="tag">Щоб піти далі</p><h1>${lx?esc(lx.title):'Екзамен розділу'}</h1><p>${esc(lx?lx.q+' питань, допустимо помилок: '+lx.max:ps.title)}</p><button class="cta" ${lx?`data-lx="${lx.id}"`:`data-ex="${esc(ps.id)}"`}>Скласти екзамен</button></div>`;
+}
+function examQ(words,gr,n){
+  const q=[],ws=shuffle(words);
+  const nd=Math.round(n*.12),nt=Math.round(n*.25),ng=Math.min(gr.length,Math.round(n*.15));
+  shuffle(gr).slice(0,ng).forEach(g=>q.push({t:'gr',g}));
+  let k=0;
+  for(let i=0;i<nd&&ws[k];i++)q.push({t:'dict',w:ws[k++]});
+  for(let i=0;i<nt&&ws[k];i++)q.push({t:'type',w:ws[k++]});
+  while(q.length<n&&ws[k]){q.push({t:'mc',w:ws[k],rev:k%2===0});k++}
+  return shuffle(q);
+}
+function startExam(o){
+  const q=examQ(o.words,o.gr,o.n);if(!q.length)return;
+  run={ex:1,kind:o.kind,id:o.id,max:o.max,bonus:o.bonus,q,i:0,ok:0,err:0,xp:0};
+  $('#lesson').hidden=false;step();
+}
+function examSection(id){
+  const sec=S.find(x=>x.id===id);if(!sec)return;
+  startExam({kind:'sec',id,words:sec.lessons.flatMap(l=>l.words),gr:sec.lessons.flatMap(l=>l.grammar||[]),n:12,max:1,bonus:40});
+}
+function examLevel(id){
+  const c=LEX.find(x=>x.id===id);if(!c)return;
+  const ss=S.filter(x=>c.level==='ALL'||x.level===c.level);
+  startExam({kind:'lvl',id,words:ss.flatMap(x=>x.lessons.flatMap(l=>l.words)),gr:ss.flatMap(x=>x.lessons.flatMap(l=>l.grammar||[])),n:c.q,max:c.max,bonus:c.xp});
+}
+function finishExam(){
+  const r=run,ok=r.err<=r.max;
+  if(ok){const k=r.kind==='lvl'?'lx':'ex';if(!st.ex)st.ex=[];if(!st[k].includes(r.id))st[k].push(r.id);st.xp+=r.bonus;bump()}
+  save();
+  $('#lesson').innerHTML=`<div class="stage center"><div class="word">${ok?'Екзамен складено':'Поки не склав'}</div><p class="uk">Помилок: ${r.err}, допустимо: ${r.max}</p><p class="tip">${ok?`+${r.bonus} XP. Далі відкрито.`:'Повтори матеріал і спробуй ще раз: правило суворе, помилки не повертаються.'}</p></div><div class="foot"><button class="cta" id="fin">До курсу</button></div>`;
+  $('#fin').onclick=close;
+}
+function lexCard(){
+  const rows=LEX.map(x=>{
+    const pass=st.lx.includes(x.id);
+    const left=S.filter(s=>(x.level==='ALL'||s.level===x.level)&&!st.ex.includes(s.id)).length+(x.level==='ALL'?LEX.filter(y=>y.level!=='ALL'&&!st.lx.includes(y.id)).length:0);
+    const lock=!pass&&left&&!st.free;
+    return `<button class="row" data-lx="${x.id}"${lock?' disabled':''}><span class="ic${pass?' done':''}">${pass?'✓':x.icon}</span><span class="tx"><b>${esc(x.title)}</b><small>${x.q} питань, допустимо помилок: ${x.max}${lock?', залишилось кроків: '+left:''}</small></span><span>${pass?'':lock?'🔒':'›'}</span></button>`;
+  }).join('');
+  return `<div class="card"><h2>Екзамени рівнів</h2><div class="list">${rows}</div></div>`;
+}
+function dcMiss(v,sk){
+  const a=[...norm(v)],b=[...norm(sk)];
+  if(!st.dcs)st.dcs={};
+  a.forEach((c,i)=>{if(b[i]&&c!==b[i]&&flat(c)===flat(b[i]))st.dcs[b[i]]=(st.dcs[b[i]]||0)+1});
+}
+function dcCard(){
+  const d=Object.entries(st.dcs||{}).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  if(!d.length)return '';
+  return `<div class="card"><h2>Діакритика: де помиляєшся</h2><div class="stg" style="grid-template-columns:repeat(${d.length},1fr)">${d.map(([c,n])=>`<div><b class="dcb">${esc(c)}</b><small>${n}×</small></div>`).join('')}</div></div>`;
+}
+function cloze(sn){
+  const P=/^([^\p{L}]*)(.*?)([^\p{L}]*)$/u;
+  TK=TK||[...new Set(L.flatMap(l=>(l.sentences||[]).flatMap(x=>x.sk.split(/\s+/).map(t=>t.replace(P,'$2')))))].filter(t=>t.length>=4&&t===t.toLowerCase());
+  const toks=sn.sk.split(/\s+/);
+  const c=toks.map((t,i)=>[t.match(P),i]).filter(([m,i])=>i>0&&m&&m[2].length>=4&&m[2]===m[2].toLowerCase());
+  if(!c.length)return null;
+  const [m,i]=c[Math.random()*c.length|0],ans=m[2];
+  const o=shuffle(TK.filter(t=>t!==ans&&Math.abs(t.length-ans.length)<=2)).slice(0,3);
+  if(o.length<3)return null;
+  return {before:[...toks.slice(0,i),m[1]].join(' ').trim(),after:(m[3]+' '+toks.slice(i+1).join(' ')).trim(),uk:sn.uk,options:[ans,...o],answer:ans,explain:sn.sk};
+}
+function startFF(){
+  if(FF.length<4)return;
+  const q=shuffle(FF).slice(0,10).map(f=>({t:'gr',g:{before:`«${f.sk}» це`,after:'?',uk:'',options:[f.uk,...shuffle(FF.filter(x=>x.uk!==f.uk)).slice(0,3).map(x=>x.uk)],answer:f.uk,explain:f.trap}}));
+  run={rv:1,q,i:0,ok:0,err:0,xp:0};$('#lesson').hidden=false;step();
 }
 
 /* ---------- boot ---------- */
