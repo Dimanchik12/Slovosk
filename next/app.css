@@ -102,3 +102,7 @@ summary small{color:var(--mute);font-weight:500;white-space:nowrap}
 .chipw.on{background:var(--blue);color:var(--on);border-color:var(--blue)}
 .chipw[hidden]{display:none}
 .fl{display:block;text-align:center;text-decoration:none;color:inherit;cursor:pointer}
+.goal{height:8px;border-radius:9px;background:rgba(255,255,255,.25);overflow:hidden;margin:14px 0 0}
+.goal i{display:block;height:100%;background:var(--on);transition:width .3s}
+.bd{display:inline-block;background:var(--red);color:#fff;border-radius:99px;padding:1px 6px;font-size:11px;margin-left:4px}
+select.inp{margin-top:4px}
