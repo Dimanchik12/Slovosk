@@ -1,0 +1,1 @@
+SlovoSK v3
