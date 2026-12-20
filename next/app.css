@@ -92,3 +92,13 @@ summary small{color:var(--mute);font-weight:500;white-space:nowrap}
 .cin .inp{margin:0;flex:1;min-width:0}
 .cin .cta{width:auto;padding:14px 16px;font-size:16px}
 .dcb{font:700 28px ui-serif,Georgia,serif;color:var(--red)}
+.mp{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.mp>div{display:grid;gap:10px;align-content:start}
+.mp .opt{padding:14px 10px;font-size:15px;text-align:center}
+.opt.sel{border-color:var(--blue)}
+.slot{min-height:64px;display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-radius:16px;border:2px dashed var(--line);margin:10px 0 18px}
+.bank{display:flex;flex-wrap:wrap;gap:8px}
+.chipw{padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.chipw.on{background:var(--blue);color:var(--on);border-color:var(--blue)}
+.chipw[hidden]{display:none}
+.fl{display:block;text-align:center;text-decoration:none;color:inherit;cursor:pointer}

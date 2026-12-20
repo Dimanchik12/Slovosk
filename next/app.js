@@ -96,7 +96,11 @@ function startLesson(id){
     g.forEach(x=>q.push({t:'intro',w:x}));
     g.forEach((x,i)=>q.push({t:'mc',w:x,rev:(i+gi)%2===1}));
   });
+  q.push({t:'mp',ws:shuffle(w).slice(0,5)});
   shuffle(w).forEach(x=>q.push({t:'type',w:x}));
+  shuffle(w).slice(0,1).forEach(x=>q.push({t:'ls',w:x}));
+  if(SR)shuffle(w).slice(1,2).forEach(x=>q.push({t:'sp',w:x}));
+  shuffle(l.sentences||[]).slice(0,1).forEach(x=>q.push({t:'wb',s:x}));
   shuffle(w).slice(0,2).forEach(x=>q.push({t:'dict',w:x}));
   (l.grammar||[]).forEach(g=>q.push({t:'gr',g}));
   shuffle(l.sentences||[]).slice(0,2).forEach(x=>{const g=cloze(x);if(g)q.push({t:'gr',g})});
@@ -117,6 +121,19 @@ function step(){
     const q=e.rev?w.uk:w.sk;a=e.rev?w.sk:w.uk;
     const o=shuffle([w,...distract(w)]);
     body=`<p class="tag">${e.retry?'Ще раз':'Обери переклад'}</p><div class="word">${e.rev?esc(q):dc(q)}</div><div class="opts">${o.map(x=>{const t=e.rev?x.sk:x.uk;return `<button class="opt" data-a="${esc(t)}">${e.rev?dc(t):esc(t)}</button>`}).join('')}</div>`;
+  }else if(e.t==='ls'){
+    a=w.sk;
+    const o=shuffle(e.opts||[w.sk,...distract(w).map(x=>x.sk)]);
+    body=`<p class="tag">Що ти чуєш?</p><div><button class="ghost" id="say">🔊 Слухати ще раз</button></div><div class="opts">${o.map(t=>`<button class="opt" data-a="${esc(t)}">${dc(t)}</button>`).join('')}</div>`;
+  }else if(e.t==='mp'){
+    body=`<p class="tag">З’єднай пари</p><div class="mp"><div>${shuffle(e.ws).map(x=>`<button class="opt" data-k="${esc(x.id)}" data-side="l">${dc(x.sk)}</button>`).join('')}</div><div>${shuffle(e.ws).map(x=>`<button class="opt" data-k="${esc(x.id)}" data-side="r">${esc(x.uk)}</button>`).join('')}</div></div>`;
+  }else if(e.t==='wb'){
+    const tk=e.s.sk.split(/\s+/);
+    body=`<p class="tag">Збери речення</p><p class="uk">${esc(e.s.uk)}</p><div class="slot" id="slot"></div><div class="bank" id="bank">${shuffle(tk.map((t,i)=>[t,i])).map(([t,i])=>`<button class="chipw" data-i="${i}">${esc(t)}</button>`).join('')}</div>`;
+    foot='<button class="cta" id="chk" disabled>Перевірити</button>';
+  }else if(e.t==='sp'){
+    body=`<p class="tag">Скажи вголос</p><div class="word">${dc(w.sk)}</div><p class="tr">[${esc(w.tr)}]</p><p class="uk">${esc(w.uk)}</p><div><button class="ghost" id="mic">🎤 Натисни і скажи</button></div><p class="tip" id="heard"></p>`;
+    foot='<button class="ghost wide" id="skip">Пропустити</button>';
   }else if(e.t==='gr'){
     const g=e.g;a=g.answer;
     body=`<p class="tag">${e.retry?'Ще раз':'Обери слово'}</p><div class="word sm">${esc(g.before)} <span class="gap">…</span> ${esc(g.after)}</div><p class="tr">${esc(g.uk)}</p><div class="opts">${shuffle(g.options).map(o=>`<button class="opt" data-a="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
@@ -133,12 +150,59 @@ function step(){
     const f=$('#foot');f.className='foot '+(ok?'ok':'bad');
     f.innerHTML=`<p class="fb"><b>${ok?'Вірно':'Правильно:'}</b> ${msg}</p><button class="cta" id="nx">Далі</button>`;
     $('#nx').onclick=()=>{r.i++;step()};
-    if(w.sk)speak(w.sk);save();
+    const sp=w.sk||(e.s&&e.s.sk);if(sp)speak(sp);save();
   };
   if(e.t==='intro'){
     $('#say').onclick=()=>speak(w.sk);
     $('#go').onclick=()=>{r.i++;step()};
-  }else if(e.t==='mc'||e.t==='gr'){
+  }else if(e.t==='mp'){
+    let sel=null,left=e.ws.length,errs=0;
+    el.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
+      if(b.disabled)return;
+      if(!sel){sel=b;b.classList.add('sel');return}
+      if(sel.dataset.side===b.dataset.side){sel.classList.remove('sel');sel=b;b.classList.add('sel');return}
+      if(sel.dataset.k===b.dataset.k){
+        [sel,b].forEach(x=>{x.disabled=true;x.classList.remove('sel');x.classList.add('ok')});sel=null;
+        if(!--left)answer(!errs,errs?'Були помилки, пройди ще раз':'Усі пари вірно');
+      }else{
+        errs++;[sel,b].forEach(x=>{if(WM[x.dataset.k])grade(WM[x.dataset.k],false,false,r.rv,e.retry)});
+        const x=sel;x.classList.remove('sel');sel=null;
+        [x,b].forEach(y=>y.classList.add('bad'));setTimeout(()=>[x,b].forEach(y=>y.classList.remove('bad')),500);
+      }
+    });
+  }else if(e.t==='wb'){
+    const tk=e.s.sk.split(/\s+/),pick=[],chk=$('#chk');
+    const draw=()=>{
+      $('#slot').innerHTML=pick.map(i=>`<button class="chipw on" data-i="${i}">${esc(tk[i])}</button>`).join('');
+      el.querySelectorAll('#bank .chipw').forEach(b=>{b.hidden=pick.includes(+b.dataset.i)});
+      chk.disabled=pick.length!==tk.length;
+    };
+    $('#lesson .stage').onclick=ev=>{
+      const b=ev.target.closest('.chipw');if(!b||chk.disabled===undefined)return;
+      const i=+b.dataset.i;
+      if(b.closest('#slot'))pick.splice(pick.indexOf(i),1);else pick.push(i);
+      draw();
+    };
+    chk.onclick=()=>{
+      const ok=norm(pick.map(i=>tk[i]).join(' '))===norm(e.s.sk);
+      answer(ok,`${dc(e.s.sk)}<br><small>${esc(e.s.uk)}</small>`);
+    };
+  }else if(e.t==='sp'){
+    speak(w.sk);
+    $('#skip').onclick=()=>{r.i++;step()};
+    $('#mic').onclick=()=>{
+      const rec=new SR();rec.lang='sk-SK';rec.maxAlternatives=3;
+      $('#heard').textContent='Слухаю...';
+      rec.onresult=ev=>{
+        const alts=[...ev.results[0]].map(x=>x.transcript);
+        const ok=alts.some(t=>flat(t)===flat(w.sk));
+        answer(ok,ok?dc(w.sk):`${dc(w.sk)}<br><small>Я почув: ${esc(alts[0])}</small>`);
+      };
+      rec.onerror=()=>{$('#heard').textContent='Не вдалося розпізнати. Спробуй ще раз або пропусти.'};
+      rec.start();
+    };
+  }else if(e.t==='mc'||e.t==='gr'||e.t==='ls'){
+    if(e.t==='ls'){speak(w.sk);$('#say').onclick=()=>speak(w.sk)}
     el.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
       const ok=b.dataset.a===a;
       el.querySelectorAll('.opt').forEach(x=>{x.disabled=true;if(x.dataset.a===a)x.classList.add('ok')});
@@ -265,16 +329,16 @@ function review(){
   const c=[0,0,0,0],due=dueCount();
   Object.values(st.mem).forEach(x=>c[x.st||0]++);
   const lk=Object.entries(st.mem).filter(([id,m])=>m.miss>=3&&WM[id]).sort((a,b)=>b[1].miss-a[1].miss).slice(0,8);
-  return `<div class="card"><h2>Повторення</h2><p class="big">${due}</p><p>слів чекають на повтор</p><button class="cta" data-rev="1"${due?'':' disabled'}>Почати повторення</button><button class="ghost wide" data-au="1">🎧 У навушниках</button><button class="ghost wide" data-ch="1">💬 Розмова зі словаком</button><button class="ghost wide" data-ff="1">🪤 Хибні друзі</button></div>${lexCard()}${dcCard()}<div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`+(lk.length?`<div class="card"><h2>Складні слова</h2>${lk.map(([id,m])=>`<p class="lk"><b>${dc(WM[id].sk)}</b> ${esc(WM[id].uk)} <small>помилок: ${m.miss}</small></p>`).join('')}<p class="tip">Їх можна послухати окремо: «У навушниках», добірка «Складні».</p></div>`:'');
+  return `<div class="card"><h2>Повторення</h2><p class="big">${due}</p><p>слів чекають на повтор</p><button class="cta" data-rev="1"${due?'':' disabled'}>Почати повторення</button><button class="ghost wide" data-au="1">🎧 У навушниках</button><button class="ghost wide" data-ch="1">💬 Розмова зі словаком</button><button class="ghost wide" data-ff="1">🪤 Хибні друзі</button>${mpairs().length>=3?'<button class="ghost wide" data-mp="1">👂 Схожі звуки</button>':''}</div>${lexCard()}${dcCard()}<div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`+(lk.length?`<div class="card"><h2>Складні слова</h2>${lk.map(([id,m])=>`<p class="lk"><b>${dc(WM[id].sk)}</b> ${esc(WM[id].uk)} <small>помилок: ${m.miss}</small></p>`).join('')}<p class="tip">Їх можна послухати окремо: «У навушниках», добірка «Складні».</p></div>`:'');
 }
 function settings(){
-  return `<div class="card"><h2>Тема</h2><div class="seg">${[['auto','Авто'],['light','Світла'],['dark','Темна']].map(([k,t])=>`<button data-th="${k}" class="${st.theme===k?'on':''}">${t}</button>`).join('')}</div></div><div class="card"><h2>Доступ до уроків</h2><div class="seg"><button data-free="0" class="${st.free?'':'on'}">По порядку</button><button data-free="1" class="${st.free?'on':''}">Усі відкриті</button></div></div><div class="card"><h2>ШІ-розмова (Gemini)</h2><input id="gk" type="password" class="inp" placeholder="AIzaSy..." value="${esc(st.gkey||'')}" autocomplete="off"><div class="seg" style="margin-top:10px"><button data-gsave="1">Зберегти</button><button data-gclear="1">Видалити</button></div><p class="tip">Безкоштовний ключ береться в Google AI Studio. Він зберігається лише на цьому пристрої.</p></div><div class="card"><h2>Резервна копія</h2><p class="tip">Прогрес зі старої версії перенесено автоматично, оригінал збережено.</p><button class="ghost" data-export="1">Зберегти файл копії</button></div>`;
+  return `<div class="card"><h2>Тема</h2><div class="seg">${[['auto','Авто'],['light','Світла'],['dark','Темна']].map(([k,t])=>`<button data-th="${k}" class="${st.theme===k?'on':''}">${t}</button>`).join('')}</div></div><div class="card"><h2>Доступ до уроків</h2><div class="seg"><button data-free="0" class="${st.free?'':'on'}">По порядку</button><button data-free="1" class="${st.free?'on':''}">Усі відкриті</button></div></div><div class="card"><h2>ШІ-розмова (Gemini)</h2><input id="gk" type="password" class="inp" placeholder="AIzaSy..." value="${esc(st.gkey||'')}" autocomplete="off"><div class="seg" style="margin-top:10px"><button data-gsave="1">Зберегти</button><button data-gclear="1">Видалити</button></div><p class="tip">Безкоштовний ключ береться в Google AI Studio. Він зберігається лише на цьому пристрої.</p></div><div class="card"><h2>Прогрес і копії</h2><p class="tip">Нова й стара версії зберігають прогрес окремо. Тут його можна об’єднати або зберегти копію.</p>${localStorage.getItem(OLD)?'<button class="ghost wide" data-sync="1">Підтягнути прогрес зі старої версії</button>':''}<button class="ghost wide" data-export="1">Зберегти файл копії</button><label class="ghost wide fl">Завантажити файл копії<input type="file" accept="application/json" id="imp" hidden></label>${location.pathname.includes('/next/')?'<a class="ghost wide fl" href="../">Відкрити стару версію</a>':''}</div>`;
 }
 function render(){
   chips();
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
   const v=$('#view');
-  if(!L.length){v.innerHTML='<div class="card"><h2>Модулі курсу не знайдено</h2><p>Папка next має лежати в корені репозиторію поруч із файлами m1.js, m2.js...</p></div>';return}
+  if(!L.length){v.innerHTML='<div class="card"><h2>Модулі курсу не знайдено</h2><p>Файли m1.js, m2.js... мають лежати поруч із папкою або файлом застосунку.</p></div>';return}
   v.innerHTML=tab==='course'?course():tab==='review'?review():tab==='ref'?ref():settings();
 }
 $('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b){tab=b.dataset.t;render();scrollTo(0,0)}};
@@ -286,12 +350,14 @@ $('#view').onclick=e=>{
   if(t.dataset.ex)return examSection(t.dataset.ex);
   if(t.dataset.lx)return examLevel(t.dataset.lx);
   if(t.dataset.ff)return startFF();
+  if(t.dataset.mp)return startMP();
   if(t.dataset.rev)return startReview();
   if(t.dataset.au)return audioOpen();
   if(t.dataset.th){st.theme=t.dataset.th;applyTheme();save();render()}
   else if(t.dataset.free){st.free=t.dataset.free==='1';save();render()}
   else if(t.dataset.gsave){st.gkey=$('#gk').value.trim();save();t.textContent='Збережено ✓'}
   else if(t.dataset.gclear){st.gkey='';save();render()}
+  else if(t.dataset.sync){syncOld();t.textContent='Об’єднано ✓'}
   else if(t.dataset.export){
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(st)],{type:'application/json'}));
@@ -471,13 +537,48 @@ function startFF(){
   run={rv:1,q,i:0,ok:0,err:0,xp:0};$('#lesson').hidden=false;step();
 }
 
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let MP=null;
+function mpairs(){
+  if(MP)return MP;
+  const g={};W.forEach(w=>{const k=flat(w.sk);(g[k]=g[k]||[]).push(w)});
+  return MP=Object.values(g).filter(a=>new Set(a.map(x=>x.sk)).size>=2);
+}
+function startMP(){
+  const q=shuffle(mpairs()).slice(0,10).map(a=>{const [x,y]=shuffle(a);return {t:'ls',w:x,opts:[x.sk,y.sk]}});
+  if(!q.length)return;
+  run={rv:1,q,i:0,ok:0,err:0,xp:0};$('#lesson').hidden=false;step();
+}
+
+function syncOld(){
+  let p;try{p=JSON.parse(localStorage.getItem(OLD)||'')}catch(e){return}
+  const un=(a,b)=>[...new Set([...(a||[]),...(b||[])])];
+  st.done=un(st.done,p.completedLessons);st.ex=un(st.ex,p.passedExams);st.lx=un(st.lx,p.passedLevelExams);
+  st.xp=Math.max(st.xp,p.xp||0);st.streak=Math.max(st.streak,p.streak||0);
+  Object.entries(p.srs||{}).forEach(([id,x])=>{if(!st.mem[id])st.mem[id]={st:2,box:x.box||0,due:x.nextReview||0,miss:0}});
+  if(!st.gkey)st.gkey=p.geminiKey||'';
+  save();
+}
+$('#view').onchange=e=>{
+  if(e.target.id!=='imp'||!e.target.files[0])return;
+  const fr=new FileReader();
+  fr.onload=()=>{
+    try{
+      const o=JSON.parse(fr.result);
+      if(!o||typeof o!=='object'||!Array.isArray(o.done))throw 0;
+      if(confirm('Замінити поточний прогрес даними з файлу?')){st={...def(),...o};save();applyTheme();render()}
+    }catch(x){alert('Це не схоже на файл копії SlovoSK')}
+  };
+  fr.readAsText(e.target.files[0]);
+};
+
 /* ---------- boot ---------- */
 (async()=>{
   applyTheme();chips();
   const n=window.SLOVOSK_MODULE_COUNT||11;
-  await Promise.all(Array.from({length:n},(_,i)=>new Promise(res=>{
-    const s=document.createElement('script');s.src=`../m${i+1}.js`;s.onload=s.onerror=res;document.head.append(s);
-  })));
+  const lm=i=>new Promise(res=>{const sc=document.createElement('script');sc.src=`../m${i}.js`;sc.onload=()=>res(1);sc.onerror=()=>res(0);document.head.append(sc)});
+  await Promise.all(Array.from({length:n},(_,i)=>lm(i+1)));
+  for(let k=n+1;await lm(k);k++);
   index();render();
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
