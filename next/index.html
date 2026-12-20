@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3f5f8">
+<title>SlovoSK</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top"><b class="brand">SlovoSK</b><div><span class="chip" id="c-streak"></span><span class="chip" id="c-xp"></span></div></header>
+<main id="view"></main>
+<nav class="nav" id="nav">
+<button data-t="course" class="on">Курс</button>
+<button data-t="review">Повтор</button>
+<button data-t="settings">Налаштування</button>
+</nav>
+<div id="lesson" class="lesson" hidden></div>
+<script>window.SLOVOSK_MODULE_COUNT=11</script>
+<script src="app.js"></script>
+</body>
+</html>
