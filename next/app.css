@@ -32,7 +32,7 @@ summary small{color:var(--mute);font-weight:500;white-space:nowrap}
 .cta:disabled{opacity:.4;cursor:default}
 .ghost{padding:10px 16px;border-radius:14px;border:1px solid var(--line);font-weight:600}
 .nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:4px;padding:6px;border-radius:22px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 30px rgba(8,20,45,.18);z-index:6}
-.nav button{padding:11px 14px;border-radius:16px;font-weight:600;color:var(--mute)}
+.nav button{padding:11px 12px;border-radius:16px;font-weight:600;color:var(--mute)}
 .nav button.on{background:var(--blue);color:var(--on)}
 .lesson{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
 .lesson[hidden]{display:none}
@@ -88,3 +88,6 @@ summary small{color:var(--mute);font-weight:500;white-space:nowrap}
 .bub p{margin:4px 0}
 .ghost.sm{padding:4px 12px}
 .gn{white-space:pre-wrap}
+.cin{display:flex;gap:8px;align-items:center}
+.cin .inp{margin:0;flex:1;min-width:0}
+.cin .cta{width:auto;padding:14px 16px;font-size:16px}

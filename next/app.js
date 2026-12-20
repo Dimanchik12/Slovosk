@@ -10,7 +10,7 @@ const dc=s=>esc(s).replace(/[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽ�
 const today=()=>new Date().toLocaleDateString('sv');
 
 /* ---------- state (migrates from v2, old data is kept untouched) ---------- */
-const def=()=>({xp:0,streak:0,day:'',done:[],mem:{},theme:'auto',free:false});
+const def=()=>({xp:0,streak:0,day:'',done:[],mem:{},theme:'auto',free:false,gkey:''});
 function load(){
   try{
     const r=localStorage.getItem(KEY);
@@ -26,6 +26,7 @@ function load(){
   }catch(e){return def()}
 }
 let st=load();
+if(!st.gkey){try{st.gkey=JSON.parse(localStorage.getItem(OLD)||'{}').geminiKey||''}catch(e){}}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}chips()};
 function bump(){
   const t=today();if(st.day===t)return;
@@ -42,11 +43,11 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme);
 /* ---------- course modules (m1.js, m2.js ... from the parent folder) ---------- */
 const MODS=[];
 window.SLOVOSK_REGISTER=m=>{if(m&&m.id){const i=MODS.findIndex(x=>x.id===m.id);i<0?MODS.push(m):MODS[i]=m}};
-let S=[],L=[],W=[],WM={},FF=[],GN=[];
+let S=[],L=[],W=[],WM={},FF=[],GN=[],SC=[];
 function index(){
   MODS.sort((a,b)=>(a.order||0)-(b.order||0));
-  S=[];L=[];W=[];WM={};FF=[];GN=[];
-  MODS.forEach(m=>{const r=m.reference||{};FF.push(...(r.falseFriends||[]));GN.push(...(r.grammar||[]))});
+  S=[];L=[];W=[];WM={};FF=[];GN=[];SC=[];
+  MODS.forEach(m=>{const r=m.reference||{};FF.push(...(r.falseFriends||[]));GN.push(...(r.grammar||[]));SC.push(...(r.aiScenarios||[]))});
   MODS.forEach(m=>(m.sections||[]).forEach(sec=>{
     S.push(sec);
     (sec.lessons||[]).forEach(l=>{l.sec=sec;L.push(l);(l.words||[]).forEach(w=>{if(!WM[w.id]){WM[w.id]=w;W.push(w)}})});
@@ -252,10 +253,10 @@ function review(){
   const c=[0,0,0,0],due=dueCount();
   Object.values(st.mem).forEach(x=>c[x.st||0]++);
   const lk=Object.entries(st.mem).filter(([id,m])=>m.miss>=3&&WM[id]).sort((a,b)=>b[1].miss-a[1].miss).slice(0,8);
-  return `<div class="card"><h2>Повторення</h2><p class="big">${due}</p><p>слів чекають на повтор</p><button class="cta" data-rev="1"${due?'':' disabled'}>Почати повторення</button><button class="ghost wide" data-au="1">🎧 У навушниках</button></div><div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`+(lk.length?`<div class="card"><h2>Складні слова</h2>${lk.map(([id,m])=>`<p class="lk"><b>${dc(WM[id].sk)}</b> ${esc(WM[id].uk)} <small>помилок: ${m.miss}</small></p>`).join('')}<p class="tip">Їх можна послухати окремо: «У навушниках», добірка «Складні».</p></div>`:'');
+  return `<div class="card"><h2>Повторення</h2><p class="big">${due}</p><p>слів чекають на повтор</p><button class="cta" data-rev="1"${due?'':' disabled'}>Почати повторення</button><button class="ghost wide" data-au="1">🎧 У навушниках</button><button class="ghost wide" data-ch="1">💬 Розмова зі словаком</button></div><div class="card"><h2>Рівні знання слів</h2><div class="stg">${['Бачив','Впізнаю','Згадую','Пишу'].map((t,i)=>`<div><b>${c[i]}</b><small>${t}</small></div>`).join('')}</div></div>`+(lk.length?`<div class="card"><h2>Складні слова</h2>${lk.map(([id,m])=>`<p class="lk"><b>${dc(WM[id].sk)}</b> ${esc(WM[id].uk)} <small>помилок: ${m.miss}</small></p>`).join('')}<p class="tip">Їх можна послухати окремо: «У навушниках», добірка «Складні».</p></div>`:'');
 }
 function settings(){
-  return `<div class="card"><h2>Тема</h2><div class="seg">${[['auto','Авто'],['light','Світла'],['dark','Темна']].map(([k,t])=>`<button data-th="${k}" class="${st.theme===k?'on':''}">${t}</button>`).join('')}</div></div><div class="card"><h2>Доступ до уроків</h2><div class="seg"><button data-free="0" class="${st.free?'':'on'}">По порядку</button><button data-free="1" class="${st.free?'on':''}">Усі відкриті</button></div></div><div class="card"><h2>Резервна копія</h2><p class="tip">Прогрес зі старої версії перенесено автоматично, оригінал збережено.</p><button class="ghost" data-export="1">Зберегти файл копії</button></div>`;
+  return `<div class="card"><h2>Тема</h2><div class="seg">${[['auto','Авто'],['light','Світла'],['dark','Темна']].map(([k,t])=>`<button data-th="${k}" class="${st.theme===k?'on':''}">${t}</button>`).join('')}</div></div><div class="card"><h2>Доступ до уроків</h2><div class="seg"><button data-free="0" class="${st.free?'':'on'}">По порядку</button><button data-free="1" class="${st.free?'on':''}">Усі відкриті</button></div></div><div class="card"><h2>ШІ-розмова (Gemini)</h2><input id="gk" type="password" class="inp" placeholder="AIzaSy..." value="${esc(st.gkey||'')}" autocomplete="off"><div class="seg" style="margin-top:10px"><button data-gsave="1">Зберегти</button><button data-gclear="1">Видалити</button></div><p class="tip">Безкоштовний ключ береться в Google AI Studio. Він зберігається лише на цьому пристрої.</p></div><div class="card"><h2>Резервна копія</h2><p class="tip">Прогрес зі старої версії перенесено автоматично, оригінал збережено.</p><button class="ghost" data-export="1">Зберегти файл копії</button></div>`;
 }
 function render(){
   chips();
@@ -269,10 +270,13 @@ $('#view').onclick=e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.l)return startLesson(t.dataset.l);
   if(t.dataset.st)return storyOpen(t.dataset.st);
+  if(t.dataset.ch)return chatOpen();
   if(t.dataset.rev)return startReview();
   if(t.dataset.au)return audioOpen();
   if(t.dataset.th){st.theme=t.dataset.th;applyTheme();save();render()}
   else if(t.dataset.free){st.free=t.dataset.free==='1';save();render()}
+  else if(t.dataset.gsave){st.gkey=$('#gk').value.trim();save();t.textContent='Збережено ✓'}
+  else if(t.dataset.gclear){st.gkey='';save();render()}
   else if(t.dataset.export){
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(st)],{type:'application/json'}));
@@ -301,6 +305,73 @@ $('#view').oninput=e=>{
   const v=flat(e.target.value),r=$('#qr');
   r.innerHTML=v.length<2?'':(W.filter(w=>flat(w.sk).includes(v)||flat(w.uk).includes(v)).slice(0,30).map(w=>`<p class="lk"><b>${dc(w.sk)}</b> [${esc(w.tr)}]<br>${esc(w.uk)}</p>`).join('')||'<p class="tip">Нічого не знайдено</p>');
 };
+
+/* ---------- conversation with a Slovak speaker (Gemini) ---------- */
+let ch=null;
+function chatOpen(){
+  const el=$('#lesson');el.hidden=false;
+  el.innerHTML=`<div class="lh"><button class="x" id="lx" aria-label="Закрити">✕</button><b>Розмова</b></div><div class="stage top"><div class="list">${SC.map((x,i)=>`<button class="row" data-c="${i}"><span class="tx"><b>${esc(x.name)}</b></span><span>›</span></button>`).join('')}</div><p class="tip" style="margin-top:14px">${st.gkey?'Gemini підключено, відповіді вільні.':'Ключа Gemini ще немає: додай його в налаштуваннях (⚙️), щоб співрозмовник відповідав.'}</p></div>`;
+  $('#lx').onclick=close;
+  $('#lesson .stage').onclick=e=>{const b=e.target.closest('[data-c]');if(b)chatStart(+b.dataset.c)};
+}
+function chatStart(i){
+  const sc=SC[i];if(!sc)return;
+  ch={sc,msgs:[{role:'bot',sk:sc.first_sk,uk:sc.first_uk,tip:sc.hint}],busy:false};
+  chatDraw();
+}
+function chatDraw(){
+  const el=$('#lesson');
+  el.innerHTML=`<div class="lh"><button class="x" id="lx" aria-label="Закрити">✕</button><b>${esc(ch.sc.name)}</b></div><div class="stage top" id="cm">${ch.msgs.map((m,i)=>m.role==='user'?`<div class="bub r"><p>${esc(m.text)}</p></div>`:`<div class="bub l"><p>${dc(m.sk)}</p><p class="tr" hidden>${esc(m.uk||'')}</p>${m.tip?`<p class="tip">💡 ${esc(m.tip)}</p>`:''}<button class="ghost sm" data-s="${i}" aria-label="Послухати">🔊</button></div>`).join('')}${ch.busy?'<div class="bub l"><p>…</p></div>':''}<p class="tip">Торкнись відповіді, щоб побачити переклад.</p></div><div class="foot cin"><input id="ci" class="inp" placeholder="Напиши словацькою" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="cta" id="cs">Надіслати</button></div>`;
+  $('#lx').onclick=close;
+  const m=$('#cm');m.scrollTop=m.scrollHeight;
+  m.onclick=e=>{
+    const b=e.target.closest('.bub.l');if(!b)return;
+    const sb=e.target.closest('[data-s]');
+    if(sb)return speak(ch.msgs[+sb.dataset.s].sk);
+    const t=b.querySelector('.tr');if(t)t.hidden=!t.hidden;
+  };
+  const inp=$('#ci');
+  inp.onkeydown=e=>{if(e.key==='Enter')chatSend()};
+  $('#cs').onclick=chatSend;
+  if(!ch.busy)inp.focus();
+}
+async function chatSend(){
+  const t=$('#ci').value.trim();if(!t||ch.busy)return;
+  ch.msgs.push({role:'user',text:t});
+  if(!st.gkey){
+    ch.msgs.push({role:'bot',sk:'Pridaj kľúč Gemini v nastaveniach.',uk:'Додай ключ Gemini в налаштуваннях (⚙️), щоб я міг відповідати.',tip:ch.sc.hint});
+    return chatDraw();
+  }
+  ch.busy=true;chatDraw();
+  try{ch.msgs.push({role:'bot',...await gemini(ch.sc,ch.msgs.slice(0,-1),t)})}
+  catch(e){ch.msgs.push({role:'bot',sk:'Chyba spojenia.',uk:String(e.message||e),tip:'Перевір ключ у налаштуваннях і мережу.'})}
+  ch.busy=false;chatDraw();
+}
+async function gemini(sc,hist,txt){
+  let h=hist.slice(-8);
+  if(h[0]&&h[0].role!=='user')h=h.length===hist.length?[{role:'user',text:'Почни розмову.'},...h]:h.slice(1);
+  const contents=h.map(m=>({role:m.role==='user'?'user':'model',parts:[{text:m.role==='user'?m.text:JSON.stringify({sk:m.sk,uk:m.uk,tip:m.tip||''})}]}));
+  contents.push({role:'user',parts:[{text:txt}]});
+  let err='';
+  for(const model of ['gemini-2.5-flash','gemini-2.0-flash']){
+    try{
+      const gc={temperature:.7,maxOutputTokens:600,responseMimeType:'application/json'};
+      if(model.includes('2.5'))gc.thinkingConfig={thinkingBudget:0};
+      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-goog-api-key':st.gkey.trim()},
+        body:JSON.stringify({systemInstruction:{parts:[{text:sc.system}]},contents,generationConfig:gc})
+      });
+      const d=await res.json();
+      if(!res.ok){err=(d.error&&d.error.message)||('HTTP '+res.status);continue}
+      const raw=((d.candidates||[])[0]?.content?.parts||[]).map(x=>x.text||'').join('');
+      const clean=raw.replace(/^```json\s*/i,'').replace(/```$/,'').trim();
+      try{const o=JSON.parse(clean);return {sk:o.sk||raw,uk:o.uk||'',tip:o.tip||''}}
+      catch(e){return {sk:raw,uk:'',tip:''}}
+    }catch(e){err=e.message||'Помилка мережі'}
+  }
+  throw new Error(err||'Не вдалося з’єднатися з Gemini');
+}
 
 /* ---------- boot ---------- */
 (async()=>{
