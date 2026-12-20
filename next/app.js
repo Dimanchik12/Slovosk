@@ -42,10 +42,11 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme);
 /* ---------- course modules (m1.js, m2.js ... from the parent folder) ---------- */
 const MODS=[];
 window.SLOVOSK_REGISTER=m=>{if(m&&m.id){const i=MODS.findIndex(x=>x.id===m.id);i<0?MODS.push(m):MODS[i]=m}};
-let S=[],L=[],W=[],WM={};
+let S=[],L=[],W=[],WM={},FF=[],GN=[];
 function index(){
   MODS.sort((a,b)=>(a.order||0)-(b.order||0));
-  S=[];L=[];W=[];WM={};
+  S=[];L=[];W=[];WM={};FF=[];GN=[];
+  MODS.forEach(m=>{const r=m.reference||{};FF.push(...(r.falseFriends||[]));GN.push(...(r.grammar||[]))});
   MODS.forEach(m=>(m.sections||[]).forEach(sec=>{
     S.push(sec);
     (sec.lessons||[]).forEach(l=>{l.sec=sec;L.push(l);(l.words||[]).forEach(w=>{if(!WM[w.id]){WM[w.id]=w;W.push(w)}})});
@@ -85,6 +86,8 @@ function startLesson(id){
     g.forEach((x,i)=>q.push({t:'mc',w:x,rev:(i+gi)%2===1}));
   });
   shuffle(w).forEach(x=>q.push({t:'type',w:x}));
+  shuffle(w).slice(0,2).forEach(x=>q.push({t:'dict',w:x}));
+  (l.grammar||[]).forEach(g=>q.push({t:'gr',g}));
   run={l,q,i:0,ok:0,err:0,xp:0};
   $('#lesson').hidden=false;step();
 }
@@ -92,7 +95,7 @@ function close(){$('#lesson').hidden=true;run=null;render()}
 function step(){
   const r=run,e=r.q[r.i],el=$('#lesson');
   if(!e)return finish();
-  const w=e.w,pct=Math.round(r.i/r.q.length*100);
+  const w=e.w||{},pct=Math.round(r.i/r.q.length*100);
   let body='',foot='',a='';
   if(e.t==='intro'){
     speak(w.sk);
@@ -102,33 +105,37 @@ function step(){
     const q=e.rev?w.uk:w.sk;a=e.rev?w.sk:w.uk;
     const o=shuffle([w,...distract(w)]);
     body=`<p class="tag">${e.retry?'Ще раз':'Обери переклад'}</p><div class="word">${e.rev?esc(q):dc(q)}</div><div class="opts">${o.map(x=>{const t=e.rev?x.sk:x.uk;return `<button class="opt" data-a="${esc(t)}">${e.rev?dc(t):esc(t)}</button>`}).join('')}</div>`;
+  }else if(e.t==='gr'){
+    const g=e.g;a=g.answer;
+    body=`<p class="tag">${e.retry?'Ще раз':'Обери слово'}</p><div class="word sm">${esc(g.before)} <span class="gap">…</span> ${esc(g.after)}</div><p class="tr">${esc(g.uk)}</p><div class="opts">${shuffle(g.options).map(o=>`<button class="opt" data-a="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
   }else{
-    body=`<p class="tag">${e.retry?'Ще раз':'Напиши словацькою'}</p><div class="word">${esc(w.uk)}</div><p class="tr">${w.sk.replace(/\s/g,'').length} літер</p><input id="inp" class="inp" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Твоя відповідь"><div class="dia">${'áäčďéíĺľňóôŕšťúýž'.split('').map(c=>`<button data-c="${c}">${c}</button>`).join('')}</div>`;
+    body=`${e.t==='dict'?'<p class="tag">Напиши, що чуєш</p><div><button class="ghost" id="say">🔊 Слухати</button></div><p class="tr">&nbsp;</p>':`<p class="tag">${e.retry?'Ще раз':'Напиши словацькою'}</p><div class="word">${esc(w.uk)}</div><p class="tr">${w.sk.replace(/\s/g,'').length} літер</p>`}<input id="inp" class="inp" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Твоя відповідь"><div class="dia">${'áäčďéíĺľňóôŕšťúýž'.split('').map(c=>`<button data-c="${c}">${c}</button>`).join('')}</div>`;
     foot='<button class="cta" id="chk" disabled>Перевірити</button>';
   }
   el.innerHTML=`<div class="lh"><button class="x" id="lx" aria-label="Закрити">✕</button><div class="bar"><i style="width:${pct}%"></i></div></div><div class="stage">${body}</div><div class="foot" id="foot">${foot}</div>`;
   $('#lx').onclick=close;
   const answer=(ok,msg)=>{
-    grade(w,ok,e.t==='type',r.rv,e.retry);
+    if(e.w)grade(w,ok,e.t==='type'||e.t==='dict',r.rv,e.retry);
     if(ok){r.ok++;r.xp+=e.retry?5:10}
     else{r.err++;if(!e.retry)r.q.splice(Math.min(r.i+4,r.q.length),0,{...e,retry:1})}
     const f=$('#foot');f.className='foot '+(ok?'ok':'bad');
     f.innerHTML=`<p class="fb"><b>${ok?'Вірно':'Правильно:'}</b> ${msg}</p><button class="cta" id="nx">Далі</button>`;
     $('#nx').onclick=()=>{r.i++;step()};
-    speak(w.sk);save();
+    if(w.sk)speak(w.sk);save();
   };
   if(e.t==='intro'){
     $('#say').onclick=()=>speak(w.sk);
     $('#go').onclick=()=>{r.i++;step()};
-  }else if(e.t==='mc'){
+  }else if(e.t==='mc'||e.t==='gr'){
     el.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
       const ok=b.dataset.a===a;
       el.querySelectorAll('.opt').forEach(x=>{x.disabled=true;if(x.dataset.a===a)x.classList.add('ok')});
       if(!ok)b.classList.add('bad');
-      answer(ok,`${dc(w.sk)}, ${esc(w.uk)}`);
+      answer(ok,e.t==='gr'?`${esc(e.g.before)} <b>${esc(e.g.answer)}</b> ${esc(e.g.after)}<br><small>${esc(e.g.explain||'')}</small>`:`${dc(w.sk)}, ${esc(w.uk)}`);
     });
   }else{
     const inp=$('#inp'),chk=$('#chk');inp.focus();
+    if(e.t==='dict'){speak(w.sk);$('#say').onclick=()=>speak(w.sk)}
     inp.oninput=()=>{chk.disabled=!inp.value.trim()};
     inp.onkeydown=ev=>{if(ev.key==='Enter'&&!chk.disabled)chk.click()};
     el.querySelectorAll('.dia button').forEach(b=>b.onclick=()=>{inp.value+=b.dataset.c;inp.focus();inp.oninput()});
@@ -237,7 +244,7 @@ function course(){
     return `<details${open}><summary><span>${esc(sec.title)}</span><small>${esc(sec.level||'')}, ${d}/${ls.length}</small></summary><div class="list">${ls.map(l=>{
       const i=L.indexOf(l),dn=st.done.includes(l.id),u=unlocked(i);
       return `<button class="row" data-l="${esc(l.id)}"${u?'':' disabled'}><span class="ic${dn?' done':''}">${dn?'✓':esc(l.icon||'•')}</span><span class="tx"><b>${esc(l.title)}</b><small>${esc(l.desc||'')}</small></span><span>${u?'›':'🔒'}</span></button>`;
-    }).join('')}</div></details>`;
+    }).join('')}${sec.story?`<button class="row" data-st="${esc(sec.story.id)}"><span class="ic">${esc(sec.story.icon||'💬')}</span><span class="tx"><b>${esc(sec.story.title)}</b><small>${esc(sec.story.desc||'Діалог')}</small></span><span>›</span></button>`:''}</div></details>`;
   }).join('');
   return h;
 }
@@ -255,12 +262,13 @@ function render(){
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
   const v=$('#view');
   if(!L.length){v.innerHTML='<div class="card"><h2>Модулі курсу не знайдено</h2><p>Папка next має лежати в корені репозиторію поруч із файлами m1.js, m2.js...</p></div>';return}
-  v.innerHTML=tab==='course'?course():tab==='review'?review():settings();
+  v.innerHTML=tab==='course'?course():tab==='review'?review():tab==='ref'?ref():settings();
 }
 $('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b){tab=b.dataset.t;render();scrollTo(0,0)}};
 $('#view').onclick=e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.l)return startLesson(t.dataset.l);
+  if(t.dataset.st)return storyOpen(t.dataset.st);
   if(t.dataset.rev)return startReview();
   if(t.dataset.au)return audioOpen();
   if(t.dataset.th){st.theme=t.dataset.th;applyTheme();save();render()}
@@ -270,6 +278,28 @@ $('#view').onclick=e=>{
     a.href=URL.createObjectURL(new Blob([JSON.stringify(st)],{type:'application/json'}));
     a.download='slovosk-backup.json';a.click();
   }
+};
+
+/* ---------- stories & reference ---------- */
+function storyOpen(id){
+  const sec=S.find(x=>x.story&&x.story.id===id);if(!sec)return;
+  const sy=sec.story,el=$('#lesson');el.hidden=false;
+  el.innerHTML=`<div class="lh"><button class="x" id="lx" aria-label="Закрити">✕</button><b>${esc(sy.title)}</b></div><div class="stage top">${sy.lines.map((l,i)=>`<div class="bub ${l.side==='r'?'r':'l'}"><small>${esc(l.speaker)}</small><p>${dc(l.sk)}</p><p class="tr" hidden>${esc(l.uk)}</p><button class="ghost sm" data-s="${i}" aria-label="Послухати">🔊</button></div>`).join('')}<p class="tip">Торкнись репліки, щоб побачити переклад.</p></div>`;
+  $('#lx').onclick=close;
+  $('#lesson .stage').onclick=e=>{
+    const b=e.target.closest('.bub');if(!b)return;
+    const sb=e.target.closest('[data-s]');
+    if(sb)return speak(sy.lines[+sb.dataset.s].sk);
+    const t=b.querySelector('.tr');t.hidden=!t.hidden;
+  };
+}
+function ref(){
+  return `<div class="card"><h2>Пошук слів</h2><input id="q" class="inp" placeholder="Слово словацькою чи українською" autocomplete="off"><div id="qr"></div></div><details><summary><span>Хибні друзі</span><small>${FF.length}</small></summary><div class="card">${FF.map(f=>`<p class="lk"><b>${dc(f.sk)}</b>, ${esc(f.uk)}<br><small>${esc(f.trap)}</small></p>`).join('')}</div></details>${GN.map(g=>`<details><summary><span>${esc(g.title)}</span></summary><div class="card gn">${esc(g.body)}</div></details>`).join('')}`;
+}
+$('#view').oninput=e=>{
+  if(e.target.id!=='q')return;
+  const v=flat(e.target.value),r=$('#qr');
+  r.innerHTML=v.length<2?'':(W.filter(w=>flat(w.sk).includes(v)||flat(w.uk).includes(v)).slice(0,30).map(w=>`<p class="lk"><b>${dc(w.sk)}</b> [${esc(w.tr)}]<br>${esc(w.uk)}</p>`).join('')||'<p class="tip">Нічого не знайдено</p>');
 };
 
 /* ---------- boot ---------- */
