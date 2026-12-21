@@ -85,7 +85,12 @@ function grade(w,ok,prod,rv,retry){
     m.miss++;m.st=Math.min(m.st,1);m.box=Math.max(0,m.box-1);m.due=Date.now()+6e5;
   }
 }
-const distract=w=>shuffle(W.filter(x=>x.id!==w.id&&x.uk!==w.uk&&Math.abs(x.sk.length-w.sk.length)<=2)).slice(0,3);
+const distract=w=>{
+  const f=x=>(x.uk.includes('/')?1:0)+(x.uk.includes('(')?2:0)+(x.sk.includes(' ')?4:0);
+  const c=W.filter(x=>x.id!==w.id&&x.uk!==w.uk&&Math.abs(x.sk.length-w.sk.length)<=3);
+  const same=c.filter(x=>f(x)===f(w));
+  return shuffle(same.length>=3?same:c).slice(0,3);
+};
 
 /* ---------- lesson: every word is recognised AND written ---------- */
 let run=null;
