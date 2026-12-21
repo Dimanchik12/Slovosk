@@ -10,7 +10,7 @@ const dc=s=>esc(s).replace(/[áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽ�
 const today=()=>new Date().toLocaleDateString('sv');
 
 /* ---------- state (migrates from v2, old data is kept untouched) ---------- */
-const def=()=>({xp:0,streak:0,day:'',done:[],mem:{},theme:'auto',free:false,gkey:'',ex:[],lx:[],exm:0,dcs:{},notes:{},goal:50,dxp:0,dday:'',sto:[],pause:3,lastExp:0,vs:''});
+const def=()=>({xp:0,streak:0,day:'',done:[],mem:{},theme:'auto',free:false,gkey:'',ex:[],lx:[],exm:0,dcs:{},notes:{},mic:0,exf:{},goal:50,dxp:0,dday:'',sto:[],pause:3,lastExp:0,vs:''});
 function load(){
   try{
     const r=localStorage.getItem(KEY);
@@ -104,13 +104,12 @@ function startLesson(id){
   });
   q.push({t:'mp',ws:shuffle(w).slice(0,5)});
   shuffle(w).forEach(x=>q.push({t:'type',w:x}));
-  shuffle(w).slice(0,1).forEach(x=>q.push({t:'ls',w:x}));
-  if(SR)shuffle(w).slice(1,2).forEach(x=>q.push({t:'sp',w:x}));
+  if(SR&&st.mic)shuffle(w).slice(1,2).forEach(x=>q.push({t:'sp',w:x}));
   shuffle(l.sentences||[]).slice(0,1).forEach(x=>q.push({t:'wb',s:x}));
   shuffle(w).slice(0,1).forEach(x=>q.push({t:'dict',w:x}));
   shuffle(l.sentences||[]).slice(1,2).forEach(x=>q.push({t:'dict',w:{id:'',sk:x.sk,uk:x.uk,tr:x.tr||''}}));
   (l.grammar||[]).forEach(g=>q.push({t:'gr',g}));
-  shuffle(l.sentences||[]).slice(0,2).forEach(x=>{const g=cloze(x);if(g)q.push({t:'gr',g})});
+  shuffle(l.sentences||[]).slice(0,1).forEach(x=>{const g=cloze(x);if(g)q.push({t:'gr',g})});
   run={l,q:[...warmup(w),...q],i:0,ok:0,err:0,xp:0};
   $('#lesson').hidden=false;step();
 }
@@ -122,7 +121,7 @@ function step(){
   let body='',foot='',a='';
   if(e.t==='intro'){
     speak(w.sk);
-    body=`<p class="tag">Нове слово</p><div class="word">${dc(w.sk)}</div><p class="tr">[${esc(w.tr)}]</p><p class="uk">${esc(w.uk)}</p><p class="tip">${esc(w.tip)}</p>${st.notes[w.id]?`<p class="tip">✍️ ${esc(st.notes[w.id])}</p>`:''}<div class="seg"><button id="say">🔊 Послухати</button><button id="note">✍️ Моя підказка</button></div>`;
+    body=`<p class="tag">Нове слово</p><div class="word">${dc(w.sk)}</div><p class="tr">[${esc(w.tr)}]</p><p class="uk">${esc(w.uk)}</p><p class="tip">${esc(w.tip)}</p>${st.notes[w.id]?`<p class="tip">✍️ ${esc(st.notes[w.id])}</p>`:''}<p class="tr" style="margin:0 0 10px">🗣 Скажи слово вголос двічі</p><div class="seg"><button id="say">🔊 Послухати</button><button id="note">✍️ Моя підказка</button></div>`;
     foot='<button class="cta" id="go">Далі</button>';
   }else if(e.t==='mc'){
     const q=e.rev?w.uk:w.sk;a=e.rev?w.sk:w.uk;
@@ -154,7 +153,7 @@ function step(){
   const answer=(ok,msg)=>{
     if(e.w)grade(w,ok,e.t==='type'||e.t==='dict',r.rv||e.wu,e.retry);
     if(ok){r.ok++;r.xp+=e.retry?5:10}
-    else{r.err++;if(!e.retry&&!r.ex)r.q.splice(Math.min(r.i+4,r.q.length),0,{...e,retry:1})}
+    else{r.err++;if(!e.retry&&!r.ex)r.q.splice(Math.min(r.i+4,r.q.length),0,{...e,retry:1});if(r.ex&&e.w&&e.w.id)(r.missed=r.missed||[]).push(e.w)}
     const f=$('#foot');f.className='foot '+(ok?'ok':'bad');
     const rt=ok&&(r.rv||e.wu)&&e.w&&e.w.id&&!e.retry,mm=!ok&&e.w&&e.w.id&&(st.mem[w.id]||{}).miss>=2;
     f.innerHTML=`<p class="fb"><b>${ok?'Вірно':'Правильно:'}</b> ${msg}${!ok&&e.w&&st.notes[w.id]?`<br><small>Твоя підказка: ${esc(st.notes[w.id])}</small>`:''}</p>${mm?'<button class="ghost wide" id="nt" style="margin:0 0 10px">✍️ Моя підказка до слова</button>':''}${rt?'<p class="tr" style="margin:0 0 8px">Наскільки легко було згадати?</p><div class="seg"><button data-rt="-1">Важко</button><button data-rt="0">Добре</button><button data-rt="1">Легко</button></div>':'<button class="cta" id="nx">Далі</button>'}`;
@@ -244,16 +243,17 @@ function finish(){
   if(!r.rv&&!st.done.includes(r.l.id))st.done.push(r.l.id);
   gain(r.xp);bump();save();
   const acc=Math.round(r.ok/Math.max(1,r.ok+r.err)*100);
-  $('#lesson').innerHTML=`<div class="stage center"><div class="word">${r.rv?'Повторення завершено':'Урок пройдено'}</div><p class="uk">+${r.xp} XP, точність ${acc}%</p><p class="tip">${r.rv?'Слова, які вдалося згадати, повернуться через довший час. Помилки повторяться вже за 10 хвилин.':'Слова, які ти вже вмієш написати, повернуться на повторення завтра.'}</p></div><div class="foot"><button class="cta" id="fin">До курсу</button></div>`;
+  $('#lesson').innerHTML=`<div class="stage center"><div class="word">${r.rv?'Повторення завершено':'Урок пройдено'}</div><p class="uk">+${r.xp} XP, точність ${acc}%</p><p class="tip">${r.rv?'Слова, які вдалося згадати, повернуться через довший час. Помилки повторяться вже за 10 хвилин.':'Слова, які ти вже вмієш написати, повернуться на повторення завтра.'}</p></div><div class="foot">${r.more&&dueCount()?`<button class="ghost wide" id="more" style="margin:0 0 10px">Ще повтор: ${Math.min(dueCount(),15)} слів</button>`:''}<button class="cta" id="fin">До курсу</button></div>`;
   $('#fin').onclick=close;
+  const mo=$('#more');if(mo)mo.onclick=()=>startReview();
 }
 
 /* ---------- review session ---------- */
 function startReview(weak){
   const n=Date.now();
-  const ws=Object.entries(st.mem).filter(([id,m])=>(weak?m.miss>0:m.due&&m.due<=n)&&WM[id]).sort((a,b)=>weak?b[1].miss-a[1].miss:a[1].due-b[1].due).slice(0,10).map(([id])=>WM[id]);
+  const ws=Object.entries(st.mem).filter(([id,m])=>(weak?m.miss>0:m.due&&m.due<=n)&&WM[id]).sort((a,b)=>weak?b[1].miss-a[1].miss:a[1].due-b[1].due).slice(0,15).map(([id])=>WM[id]);
   if(!ws.length)return;
-  run={rv:1,q:shuffle(ws.map(w=>st.mem[w.id].st>=2?{t:'type',w}:{t:'mc',w,rev:true})),i:0,ok:0,err:0,xp:0};
+  run={rv:1,more:1,q:shuffle(ws.map(w=>st.mem[w.id].st>=2?{t:'type',w}:{t:'mc',w,rev:true})),i:0,ok:0,err:0,xp:0};
   $('#lesson').hidden=false;step();
 }
 
@@ -334,7 +334,7 @@ function chips(){
 }
 function course(){
   const due=dueCount(),ni=L.findIndex(l=>!st.done.includes(l.id)),nl=L[ni];
-  let h=nl&&!unlocked(ni)?blockHero(ni):nl?`<div class="hero"><p class="tag">Наступний урок ${esc(nl.code||'')}</p><h1>${esc(nl.title)}</h1><p>${esc(nl.desc||'')}</p>${goalBar()}${due>20?`<p class="note" style="margin:10px 0 0">Накопичилось ${due} слів на повтор. Спершу краще повторити їх.</p><button class="cta" data-rev="1">Повторити 10 слів</button><button class="cta alt" data-l="${esc(nl.id)}">Почати урок</button>`:`<button class="cta" data-l="${esc(nl.id)}">Почати урок</button>${due?`<button class="cta alt" data-rev="1">Повторити ${Math.min(due,10)} слів</button>`:''}`}</div>`:'<div class="hero"><h1>Курс пройдено</h1></div>';
+  let h=nl&&!unlocked(ni)?blockHero(ni):nl?`<div class="hero"><p class="tag">Наступний урок ${esc(nl.code||'')}</p><h1>${esc(nl.title)}</h1><p>${esc(nl.desc||'')}</p>${goalBar()}${due>20?`<p class="note" style="margin:10px 0 0">Накопичилось ${due} слів на повтор. Спершу краще повторити їх.</p><button class="cta" data-rev="1">Повторити 15 слів</button><button class="cta alt" data-l="${esc(nl.id)}">Почати урок</button>`:`<button class="cta" data-l="${esc(nl.id)}">Почати урок</button>${due?`<button class="cta alt" data-rev="1">Повторити ${Math.min(due,15)} слів</button>`:''}`}</div>`:'<div class="hero"><h1>Курс пройдено</h1></div>';
   h+=S.map(sec=>{
     const ls=sec.lessons||[],d=ls.filter(l=>st.done.includes(l.id)).length;
     const open=nl&&ls.includes(nl)?' open':'';
@@ -489,7 +489,7 @@ const LEX=[
 let TK=null;
 function examRow(sec){
   const pass=st.ex.includes(sec.id),open=st.free||(sec.lessons||[]).every(l=>st.done.includes(l.id));
-  return `<button class="row" data-ex="${esc(sec.id)}"${open?'':' disabled'}><span class="ic${pass?' done':''}">${pass?'✓':'🎓'}</span><span class="tx"><b>Екзамен розділу</b><small>${pass?'Складено':'12 питань, допустима 1 помилка'}</small></span><span>${open?'›':'🔒'}</span></button>`;
+  return `<button class="row" data-ex="${esc(sec.id)}"${open?'':' disabled'}><span class="ic${pass?' done':''}">${pass?'✓':'🎓'}</span><span class="tx"><b>Екзамен розділу</b><small>${pass?'Складено':'12 питань, допустимо 2 помилки'}</small></span><span>${open?'›':'🔒'}</span></button>`;
 }
 function blockHero(ni){
   const ps=L[ni-1].sec,lx=st.ex.includes(ps.id)?LEX.find(x=>x.level===ps.level):null;
@@ -512,7 +512,7 @@ function startExam(o){
 }
 function examSection(id){
   const sec=S.find(x=>x.id===id);if(!sec)return;
-  startExam({kind:'sec',id,words:sec.lessons.flatMap(l=>l.words),gr:sec.lessons.flatMap(l=>l.grammar||[]),n:12,max:1,bonus:40});
+  startExam({kind:'sec',id,words:sec.lessons.flatMap(l=>l.words),gr:sec.lessons.flatMap(l=>l.grammar||[]),n:12,max:2,bonus:40});
 }
 function examLevel(id){
   const c=LEX.find(x=>x.id===id);if(!c)return;
@@ -520,10 +520,14 @@ function examLevel(id){
   startExam({kind:'lvl',id,words:ss.flatMap(x=>x.lessons.flatMap(l=>l.words)),gr:ss.flatMap(x=>x.lessons.flatMap(l=>l.grammar||[])),n:c.q,max:c.max,bonus:c.xp});
 }
 function finishExam(){
-  const r=run,ok=r.err<=r.max;
-  if(ok){const k=r.kind==='lvl'?'lx':'ex';if(!st.ex)st.ex=[];if(!st[k].includes(r.id))st[k].push(r.id);gain(r.bonus);bump()}
+  const r=run,ok=r.err<=r.max,k=r.kind==='lvl'?'lx':'ex';
+  if(!st.exf)st.exf={};
+  let soft=false;
+  if(ok){st.exf[r.id]=0;if(!st[k].includes(r.id))st[k].push(r.id);gain(r.bonus);bump()}
+  else{st.exf[r.id]=(st.exf[r.id]||0)+1;if(st.exf[r.id]>=2){soft=true;if(!st[k].includes(r.id))st[k].push(r.id)}}
   save();
-  $('#lesson').innerHTML=`<div class="stage center"><div class="word">${ok?'Екзамен складено':'Поки не склав'}</div><p class="uk">Помилок: ${r.err}, допустимо: ${r.max}</p><p class="tip">${ok?`+${r.bonus} XP. Далі відкрито.`:'Повтори матеріал і спробуй ще раз: правило суворе, помилки не повертаються.'}</p></div><div class="foot"><button class="cta" id="fin">До курсу</button></div>`;
+  const miss=[...new Map((r.missed||[]).map(w=>[w.sk,w])).values()].slice(0,8);
+  $('#lesson').innerHTML=`<div class="stage center"><div class="word">${ok?'Екзамен складено':'Ще не вийшло'}</div><p class="uk">Помилок: ${r.err}, допустимо: ${r.max}</p><p class="tip">${ok?`+${r.bonus} XP. Далі відкрито.`:soft?'Це вже друга спроба, тож далі відкрито. Слова нижче потраплять у «Слабкі слова», повтори їх.':'Нічого страшного. Подивись слова нижче, повтори їх і спробуй ще раз.'}</p>${!ok&&miss.length?`<div style="text-align:left;width:100%">${miss.map(w=>`<p class="lk"><b>${dc(w.sk)}</b> ${esc(w.uk)}</p>`).join('')}</div>`:''}</div><div class="foot"><button class="cta" id="fin">До курсу</button></div>`;
   $('#fin').onclick=close;
 }
 function lexCard(){
@@ -586,7 +590,7 @@ function syncOld(){
 }
 $('#view').onchange=e=>{
   const id=e.target.id;
-  if(id==='vs'||id==='goal'||id==='pause'){const v=e.target.value;if(id==='vs')st.vs=v;else st[id]=+v;save();return}
+  if(id==='vs'||id==='goal'||id==='pause'||id==='mic'){const v=e.target.value;if(id==='vs')st.vs=v;else st[id]=+v;save();return}
   if(id!=='imp'||!e.target.files[0])return;
   const fr=new FileReader();
   fr.onload=()=>{
@@ -610,12 +614,12 @@ function gain(n){dayRoll();st.xp+=n;st.dxp+=n}
 function goalBar(){
   dayRoll();
   const p=Math.min(100,Math.round(st.dxp/st.goal*100));
-  return `<div class="goal"><i style="width:${p}%"></i></div><p class="note" style="margin:6px 0 0">Сьогодні ${st.dxp} з ${st.goal} XP${st.dxp>=st.goal?' ✓':''}</p>`;
+  return `<div class="goal"><i style="width:${p}%"></i></div><p class="note" style="margin:6px 0 0">Сьогодні ${st.dxp} з ${st.goal} XP${st.dxp>=st.goal?' ✓':''}</p><p class="note" style="margin:4px 0 0">План дня: повторення, один урок, 5 хв у навушниках</p>`;
 }
 function prefCard(){
   let vs=[];try{vs=speechSynthesis.getVoices().filter(v=>/^sk/i.test(v.lang))}catch(e){}
   const opt=(a,v,t)=>`<option value="${esc(v)}"${String(a)===String(v)?' selected':''}>${t}</option>`;
-  return `<div class="card"><h2>Навчання й озвучка</h2><p class="tip">Денна ціль</p><select id="goal" class="inp">${[30,50,80,120].map(x=>opt(st.goal,x,x+' XP на день')).join('')}</select><p class="tip" style="margin-top:12px">Пауза для згадування в навушниках</p><select id="pause" class="inp">${[2,3,5,7].map(x=>opt(st.pause,x,x+' с')).join('')}</select><p class="tip" style="margin-top:12px">Голос словацької</p><select id="vs" class="inp"><option value="">Авто</option>${vs.map(v=>opt(st.vs,v.voiceURI,esc(v.name))).join('')}</select>${vs.length?'':'<p class="tip">Словацьких голосів на пристрої не знайдено. Додай голос у налаштуваннях Android (Синтез мовлення).</p>'}${deferred?'<button class="ghost wide" data-pwa="1">📲 Встановити на телефон</button>':''}<p class="tip" style="margin-top:12px">Підключено модулів: ${MODS.length}</p></div>`;
+  return `<div class="card"><h2>Навчання й озвучка</h2><p class="tip">Денна ціль</p><select id="goal" class="inp">${[30,50,80,120].map(x=>opt(st.goal,x,x+' XP на день')).join('')}</select><p class="tip" style="margin-top:12px">Пауза для згадування в навушниках</p><select id="pause" class="inp">${[2,3,5,7].map(x=>opt(st.pause,x,x+' с')).join('')}</select><p class="tip" style="margin-top:12px">Вправа з мікрофоном</p><select id="mic" class="inp">${opt(st.mic,0,'Вимкнено')}${opt(st.mic,1,'Увімкнено')}</select><p class="tip" style="margin-top:12px">Голос словацької</p><select id="vs" class="inp"><option value="">Авто</option>${vs.map(v=>opt(st.vs,v.voiceURI,esc(v.name))).join('')}</select>${vs.length?'':'<p class="tip">Словацьких голосів на пристрої не знайдено. Додай голос у налаштуваннях Android (Синтез мовлення).</p>'}${deferred?'<button class="ghost wide" data-pwa="1">📲 Встановити на телефон</button>':''}<p class="tip" style="margin-top:12px">Підключено модулів: ${MODS.length}</p></div>`;
 }
 function editCard(){
   return `<div class="card"><h2>Редагувати прогрес</h2><p class="tip">Познач пройденими всі уроки до вибраного, разом з екзаменами попередніх розділів.</p><select id="ep" class="inp">${L.map((l,i)=>`<option value="${i}">${esc(l.code||i+1)} ${esc(l.title)}</option>`).join('')}</select><div class="seg" style="margin-top:10px"><button data-epm="1">Позначити до цього</button><button data-epr="1">Скинути уроки</button></div></div>`;
@@ -628,7 +632,7 @@ function editMark(i){
 
 function warmup(w){
   const n=Date.now(),inL=new Set(w.map(x=>x.id));
-  return Object.entries(st.mem).filter(([id,m])=>m.due&&m.due<=n&&WM[id]&&!inL.has(id)).sort((a,b)=>a[1].due-b[1].due).slice(0,4)
+  return Object.entries(st.mem).filter(([id,m])=>m.due&&m.due<=n&&WM[id]&&!inL.has(id)).sort((a,b)=>a[1].due-b[1].due).slice(0,3)
     .map(([id])=>({t:st.mem[id].st>=2?'type':'mc',w:WM[id],rev:true,wu:1}));
 }
 function rate(w,d){
