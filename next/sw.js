@@ -1,4 +1,4 @@
-const V='slovosk-next-9';
+const V='slovosk-next-10';
 const A=['./','index.html','app.css','app.js','manifest.json','../icon.svg',...Array.from({length:11},(_,i)=>`../m${i+1}.js`)];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>Promise.allSettled(A.map(u=>c.add(u)))));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('slovosk-next-')&&x!==V).map(x=>caches.delete(x)))));self.clients.claim()});
